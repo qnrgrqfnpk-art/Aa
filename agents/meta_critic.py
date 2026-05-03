@@ -7,10 +7,12 @@ from agents.base import (
     Persona,
     ReviewResult,
     SwarmAudit,
+    TokenUsage,
     call_with_retry,
     create_client,
     extract_section,
     extract_text_blocks,
+    extract_usage,
 )
 
 _SYSTEM = """You are the Meta-Critic.
@@ -90,7 +92,7 @@ def audit(
     panel: list[Persona],
     model: str = DEFAULT_MODEL,
     client: anthropic.Anthropic | None = None,
-) -> SwarmAudit:
+) -> tuple[SwarmAudit, TokenUsage]:
     """Audit the swarm — not the thing. Returns a SwarmAudit."""
     if client is None:
         client = create_client()
@@ -115,6 +117,7 @@ def audit(
     )
 
     text = extract_text_blocks(response.content)
+    usage = extract_usage(response)
 
     return SwarmAudit(
         groupthink_findings=extract_section(text, "Groupthink Detected"),
@@ -123,4 +126,4 @@ def audit(
         swarm_failure_modes=extract_section(text, "Swarm Failure Modes"),
         blind_spots=extract_section(text, "Blind Spots"),
         level_used=2,
-    )
+    ), usage

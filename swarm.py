@@ -25,6 +25,7 @@ from agents.base import (
     ReviewResult,
     SwarmAudit,
     SynthesisOutput,
+    TokenUsage,
     create_client,
     print_agent_header,
     print_banner,
@@ -155,18 +156,20 @@ def run_swarm(
 
         # --- Reviewers ---
         reviews: list[ReviewResult] = []
+        cycle_usage = TokenUsage()
         for i, persona in enumerate(panel):
             if i > 0:
                 time.sleep(3)  # brief pause between reviewers to avoid rate limits
             tools_hint = " (with tools)" if level >= 3 else ""
             print(f"\n  Running reviewer: {persona.name}{tools_hint}...")
-            result = reviewer_agent.review(
+            result, usage = reviewer_agent.review(
                 thing=current_thing,
                 persona=persona,
                 level=level,
                 model=model,
                 client=client,
             )
+            cycle_usage = cycle_usage + usage
             reviews.append(result)
 
             print_agent_header(
@@ -174,17 +177,21 @@ def run_swarm(
                 level=result.level_used,
                 tools=result.tools_used if result.tools_used else None,
             )
-            print_wrapped(result.findings)
+            if result.findings.strip():
+                print_wrapped(result.findings)
+            else:
+                print("  [no findings produced]")
 
         # --- Meta-Critic ---
         print("\n  Running meta-critic...")
         print_agent_header("META-CRITIC", level=2)
-        audit = meta_critic_agent.audit(
+        audit, mc_usage = meta_critic_agent.audit(
             reviews=reviews,
             panel=panel,
             model=model,
             client=client,
         )
+        cycle_usage = cycle_usage + mc_usage
 
         if audit.groupthink_findings:
             print("  Groupthink detected:")
@@ -206,13 +213,14 @@ def run_swarm(
         # --- Synthesis ---
         print("\n  Running synthesis...")
         print_agent_header("SYNTHESIS", level=2)
-        synthesis = synthesis_agent.synthesize(
+        synthesis, syn_usage = synthesis_agent.synthesize(
             thing=current_thing,
             reviews=reviews,
             audit=audit,
             model=model,
             client=client,
         )
+        cycle_usage = cycle_usage + syn_usage
 
         print("\n  Improved version:")
         print_wrapped(synthesis.improved_thing[:2000] + (
@@ -230,17 +238,23 @@ def run_swarm(
             for od in synthesis.owner_decisions:
                 print(f"    - {od}")
 
+        print(f"\n  Cycle tokens: {cycle_usage}")
+
         cycle_result = CycleResult(
             cycle_number=cycle_num,
             panel=panel,
             reviews=reviews,
             audit=audit,
             synthesis=synthesis,
+            token_usage=cycle_usage,
         )
         all_results.append(cycle_result)
 
         # Feed improved version to next cycle
-        current_thing = synthesis.improved_thing or current_thing
+        if synthesis.improved_thing.strip():
+            current_thing = synthesis.improved_thing
+        else:
+            print("  [synthesis produced empty improved version — reusing previous input]")
 
     return all_results
 
@@ -275,14 +289,16 @@ def print_final_summary(results: list[CycleResult]) -> None:
         level2_components.append(f"Synthesis cycle {cr.cycle_number}")
         all_owner_decisions.extend(cr.synthesis.owner_decisions)
 
+    total_usage = TokenUsage()
+    for cr in results:
+        total_usage = total_usage + cr.token_usage
+
     max_level = max(all_levels) if all_levels else 2
     print()
     print_summary_line("Highest level achieved:", f"Level {max_level}")
     print_summary_line("Cycles completed:", str(len(results)))
-    print_summary_line(
-        "Total owner decisions:",
-        str(len(all_owner_decisions))
-    )
+    print_summary_line("Total owner decisions:", str(len(all_owner_decisions)))
+    print_summary_line("Total tokens used:", str(total_usage))
 
     if level3_components:
         print()

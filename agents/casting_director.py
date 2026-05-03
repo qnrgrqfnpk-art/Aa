@@ -10,6 +10,7 @@ from agents.base import (
     call_with_retry,
     create_client,
     extract_json,
+    extract_text_blocks,
 )
 
 # ---------------------------------------------------------------------------
@@ -232,8 +233,15 @@ def select_panel(
         label="casting director",
     )
 
-    raw = response.content[0].text
-    data = extract_json(raw)
+    raw = extract_text_blocks(response.content)
+
+    try:
+        data = extract_json(raw)
+    except ValueError as exc:
+        # Casting Director returned unparseable JSON — fall back to a minimal panel
+        print(f"\n  [casting director] JSON parse failed: {exc}")
+        print("  Falling back to default 3-persona panel.")
+        return _default_panel(), "fallback (JSON parse error)", str(exc)
 
     panel: list[Persona] = []
     for p in data.get("panel", []):
@@ -245,7 +253,37 @@ def select_panel(
             adversarial_stance=p.get("adversarial_stance", ""),
         ))
 
+    if not panel:
+        print("  [casting director] Empty panel returned — using fallback.")
+        panel = _default_panel()
+
     justification = data.get("panel_justification", "")
     self_audit = data.get("self_audit", "")
 
     return panel, justification, self_audit
+
+
+def _default_panel() -> list[Persona]:
+    return [
+        Persona(
+            name="Critical Reviewer",
+            role="General critical reviewer",
+            success_criterion="Find real problems, not surface issues",
+            perspective="Sceptical of all claims",
+            adversarial_stance="Complacency and optimism bias",
+        ),
+        Persona(
+            name="Practical Evaluator",
+            role="Usability and correctness reviewer",
+            success_criterion="Works reliably for real users",
+            perspective="User outcomes over architectural purity",
+            adversarial_stance="Over-engineering and unnecessary complexity",
+        ),
+        Persona(
+            name="Risk Analyst",
+            role="Failure mode and risk reviewer",
+            success_criterion="All failure modes identified and handled",
+            perspective="Things will go wrong; the question is how badly",
+            adversarial_stance="Optimistic error handling and silent failures",
+        ),
+    ]

@@ -6,10 +6,12 @@ from agents.base import (
     DEFAULT_MODEL,
     Persona,
     ReviewResult,
+    TokenUsage,
     call_with_retry,
     create_client,
     extract_section,
     extract_text_blocks,
+    extract_usage,
 )
 from tools import REVIEWER_TOOLS, dispatch_tool
 
@@ -37,13 +39,14 @@ INSTRUCTIONS:
 - Be adversarial toward anything that violates your success criterion.
 - Do not hedge. If something fails your criterion, say so directly.
 - Do not consider other goals or stakeholders — you have one criterion.
-- If you have tool access, USE IT. Read the actual files. Run the actual code.
-  Report real errors, not inferred ones.
+- If you have tool access, USE tools to gather evidence FIRST, then write your
+  complete review. Your FINAL message (after all tool use) must contain your
+  full structured review with all sections populated.
 
-Output format — use these exact section headers:
+Output format — use these exact section headers in your FINAL response:
 
 ## Findings
-[Your overall assessment]
+[Your overall assessment — write this AFTER using tools, not before]
 
 ## Critical Issues
 - [Each critical violation of your success criterion]
@@ -61,16 +64,20 @@ def review(
     level: int,
     model: str = DEFAULT_MODEL,
     client: anthropic.Anthropic | None = None,
-) -> ReviewResult:
+) -> tuple[ReviewResult, TokenUsage]:
     """
     Run one reviewer agent with an isolated context.
     At level >= 3, the reviewer gets tool access.
+    Text from all API turns is accumulated so that analysis written
+    alongside tool calls is not lost.
     """
     if client is None:
         client = create_client()
 
     system_prompt = _make_system_prompt(persona)
     tools_used: list[str] = []
+    accumulated_text: list[str] = []
+    total_usage = TokenUsage()
 
     messages: list[dict] = [
         {"role": "user", "content": f"Please review the following:\n\n{thing}"}
@@ -97,6 +104,12 @@ def review(
             label=f"reviewer {persona.name}",
         )
 
+        # Track token usage and accumulate text from every turn
+        total_usage = total_usage + extract_usage(response)
+        turn_text = extract_text_blocks(response.content)
+        if turn_text.strip():
+            accumulated_text.append(turn_text)
+
         if response.stop_reason == "end_turn":
             break
 
@@ -121,7 +134,14 @@ def review(
             # Unexpected stop reason — stop looping
             break
 
-    findings = extract_text_blocks(response.content)
+    # Use the final response text if it's substantive; otherwise join all accumulated text.
+    # The final message should contain the structured review after all tool use.
+    final_text = extract_text_blocks(response.content).strip()
+    if final_text:
+        findings = final_text
+    else:
+        # Fall back to all accumulated text across turns
+        findings = "\n\n".join(accumulated_text).strip()
 
     return ReviewResult(
         persona=persona,
@@ -130,4 +150,4 @@ def review(
         recommendations=extract_section(findings, "Recommendations"),
         level_used=3 if tools_used else 2,
         tools_used=list(dict.fromkeys(tools_used)),  # deduplicated, ordered
-    )
+    ), total_usage

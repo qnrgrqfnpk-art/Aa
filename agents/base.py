@@ -60,12 +60,47 @@ class SynthesisOutput:
 
 
 @dataclass
+class TokenUsage:
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_creation_tokens: int = 0
+    cache_read_tokens: int = 0
+
+    def __add__(self, other: "TokenUsage") -> "TokenUsage":
+        return TokenUsage(
+            input_tokens=self.input_tokens + other.input_tokens,
+            output_tokens=self.output_tokens + other.output_tokens,
+            cache_creation_tokens=self.cache_creation_tokens + other.cache_creation_tokens,
+            cache_read_tokens=self.cache_read_tokens + other.cache_read_tokens,
+        )
+
+    def __str__(self) -> str:
+        parts = [f"in={self.input_tokens}", f"out={self.output_tokens}"]
+        if self.cache_read_tokens:
+            parts.append(f"cache_hit={self.cache_read_tokens}")
+        return "  ".join(parts)
+
+
+def extract_usage(response) -> TokenUsage:
+    u = getattr(response, "usage", None)
+    if u is None:
+        return TokenUsage()
+    return TokenUsage(
+        input_tokens=getattr(u, "input_tokens", 0),
+        output_tokens=getattr(u, "output_tokens", 0),
+        cache_creation_tokens=getattr(u, "cache_creation_input_tokens", 0),
+        cache_read_tokens=getattr(u, "cache_read_input_tokens", 0),
+    )
+
+
+@dataclass
 class CycleResult:
     cycle_number: int
     panel: list[Persona]
     reviews: list[ReviewResult]
     audit: SwarmAudit
     synthesis: SynthesisOutput
+    token_usage: TokenUsage = field(default_factory=TokenUsage)
 
 
 # ---------------------------------------------------------------------------

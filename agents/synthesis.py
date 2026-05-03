@@ -7,10 +7,12 @@ from agents.base import (
     ReviewResult,
     SwarmAudit,
     SynthesisOutput,
+    TokenUsage,
     call_with_retry,
     create_client,
     extract_section,
     extract_text_blocks,
+    extract_usage,
 )
 
 _SYSTEM = """You are the Synthesis agent.
@@ -102,7 +104,7 @@ def synthesize(
     audit: SwarmAudit,
     model: str = DEFAULT_MODEL,
     client: anthropic.Anthropic | None = None,
-) -> SynthesisOutput:
+) -> tuple[SynthesisOutput, TokenUsage]:
     """Integrate all findings and produce a concretely improved version."""
     if client is None:
         client = create_client()
@@ -124,6 +126,7 @@ def synthesize(
     )
 
     text = extract_text_blocks(response.content)
+    usage = extract_usage(response)
 
     # Extract the improved version (everything under ## Improved Version)
     lines = text.split("\n")
@@ -139,10 +142,16 @@ def synthesize(
             improved_lines.append(line)
     improved_thing = "\n".join(improved_lines).strip()
 
+    if not improved_thing:
+        # Synthesis produced no structured output — use full text and warn
+        print("  [synthesis] WARNING: No '## Improved Version' section found. "
+              "Using full response as improved thing.")
+        improved_thing = text
+
     return SynthesisOutput(
-        improved_thing=improved_thing or text,
+        improved_thing=improved_thing,
         changes_made=extract_section(text, "Changes Made"),
         owner_decisions=extract_section(text, "Owner Decisions"),
         unresolved_tensions=extract_section(text, "Unresolved Tensions"),
         level_used=2,
-    )
+    ), usage
