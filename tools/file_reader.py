@@ -5,9 +5,19 @@ import os
 MAX_BYTES = 80_000  # ~20k tokens; keeps context manageable
 
 
+def _project_root() -> str:
+    return os.path.realpath(".")
+
+
 def read_file(path: str) -> str:
-    """Read a file, truncating if it exceeds MAX_BYTES."""
+    """Read a file within the project root, truncating if it exceeds MAX_BYTES."""
     resolved = os.path.realpath(path)
+    root = _project_root()
+
+    # Enforce project-root boundary — defeat path traversal and symlink attacks
+    if resolved != root and not resolved.startswith(root + os.sep):
+        return f"Access denied: '{path}' resolves outside the project root"
+
     if not os.path.exists(resolved):
         return f"File not found: {path}"
     if os.path.isdir(resolved):

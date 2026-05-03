@@ -182,6 +182,16 @@ def run_swarm(
             else:
                 print("  [no findings produced]")
 
+        # Warn if majority of reviewers produced no output (correlated failure)
+        empty_count = sum(1 for r in reviews if not r.findings.strip())
+        if empty_count > len(reviews) / 2:
+            print(
+                f"\n  WARNING: {empty_count}/{len(reviews)} reviewers produced "
+                "no output — correlated failure detected. The swarm is functioning "
+                "as a single-reviewer system. Consider: re-running with --level 2 "
+                "(no tools, avoids tool-loop stalls) or reducing input size."
+            )
+
         # --- Meta-Critic ---
         print("\n  Running meta-critic...")
         print_agent_header("META-CRITIC", level=2)
@@ -250,8 +260,17 @@ def run_swarm(
         )
         all_results.append(cycle_result)
 
-        # Feed improved version to next cycle
+        # Feed improved version to next cycle, with size-growth check
         if synthesis.improved_thing.strip():
+            original_len = len(thing)
+            new_len = len(synthesis.improved_thing)
+            if original_len > 0 and new_len > original_len * 3:
+                print(
+                    f"\n  WARNING: synthesis output ({new_len:,} chars) is "
+                    f"{new_len/original_len:.1f}× the original input size "
+                    f"({original_len:,} chars). Context may grow unwieldy in "
+                    "subsequent cycles."
+                )
             current_thing = synthesis.improved_thing
         else:
             print("  [synthesis produced empty improved version — reusing previous input]")

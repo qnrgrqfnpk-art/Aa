@@ -9,23 +9,26 @@ _SUFFIX = {"python": ".py", "bash": ".sh", "javascript": ".js"}
 _CMD = {"python": ["python3"], "bash": ["bash"], "javascript": ["node"]}
 _TIMEOUT = 30
 
+# Allowlist: only non-secret environment variables are passed to subprocesses.
+# A blocklist can never be made complete; an allowlist cannot leak secrets.
+# NOTE: No network isolation or memory limits are enforced — see CLAUDE.md
+# security warning for the remaining risks.
+_SAFE_ENV_KEYS = {
+    "PATH", "HOME", "TMPDIR", "TEMP", "TMP",
+    "LANG", "LC_ALL", "LC_CTYPE", "USER", "LOGNAME",
+    "SHELL", "TERM", "PWD",
+}
+
 
 def execute_code(code: str, language: str) -> str:
     """
     Execute code in a subprocess and return stdout + stderr + exit code.
-    Strips credential env vars before execution.
+    Only non-secret environment variables are passed to the subprocess.
     """
     if language not in _SUFFIX:
         return f"Unsupported language '{language}'. Supported: {', '.join(_SUFFIX)}"
 
-    # Strip credentials from the subprocess environment
-    safe_env = {
-        k: v for k, v in os.environ.items()
-        if k not in {
-            "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "AWS_SECRET_ACCESS_KEY",
-            "AWS_ACCESS_KEY_ID", "GITHUB_TOKEN", "GH_TOKEN",
-        }
-    }
+    safe_env = {k: v for k, v in os.environ.items() if k in _SAFE_ENV_KEYS}
 
     suffix = _SUFFIX[language]
     with tempfile.NamedTemporaryFile(
