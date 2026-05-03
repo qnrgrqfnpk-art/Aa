@@ -1,0 +1,64 @@
+# Review Swarm
+
+A CLI tool for multi-cycle adversarial AI review. Any input — text, code,
+document, decision, plan — is put through a panel of AI agents with genuinely
+conflicting success criteria, a meta-critic that audits the swarm itself, and
+a synthesis agent that produces a concretely improved version.
+
+## Structure
+
+- `swarm.py` — CLI entrypoint (argparse), cycle management, output formatting
+- `agents/base.py` — data models, API client, shared utilities
+- `agents/casting_director.py` — dynamic panel selection with self-audit
+- `agents/reviewer.py` — individual reviewer agent with tool-use loop
+- `agents/meta_critic.py` — swarm auditor (reviews the swarm, not the thing)
+- `agents/synthesis.py` — integrates all findings into improved version
+- `tools/executor.py` — subprocess-based code execution tool
+- `tools/file_reader.py` — filesystem file reading tool
+- `tools/searcher.py` — grep-style text search tool
+
+## Usage
+
+```bash
+pip install -r requirements.txt
+export ANTHROPIC_API_KEY=sk-ant-...
+
+# Review a file (2 cycles, Level 3)
+python swarm.py myfile.txt --cycles 2 --level 3
+
+# Review a directory (code review)
+python swarm.py . --cycles 3 --output report.md --level 3
+
+# Review from stdin
+echo "Should we rewrite in Rust?" | python swarm.py -
+
+# Self-review (what the system was built to do)
+python swarm.py . --cycles 3 --output swarm_self_review.md --level 3
+```
+
+## Agency Levels
+
+- **Level 2**: Isolated API calls per agent, no shared state between reviewers.
+  Real divergence possible. Honest label: "sophisticated prompt chaining."
+- **Level 3**: Level 2 + tool access for reviewers (read_file, execute_code,
+  search_text). Agents can test their own recommendations.
+- **Level 4**: Level 3 + Casting Director uses a persona library to dynamically
+  instantiate and justify its panel selection.
+
+The system logs which level each component actually operated at based on tools
+used — not what was offered. Honesty over overclaiming.
+
+## Data Flow
+
+```
+Input
+ └─> CastingDirector → Panel [Persona × N]
+      └─> Reviewer × N (isolated, parallel-capable)
+           └─> MetaCritic (receives reviews only, not the thing)
+                └─> Synthesis → ImprovedThing + OwnerDecisions
+                     └─> [next cycle with rotated panel]
+```
+
+## Model
+
+Default: `claude-sonnet-4-6`. Override with `--model`.

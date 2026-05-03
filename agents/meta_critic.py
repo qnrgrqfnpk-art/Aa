@@ -1,0 +1,126 @@
+from __future__ import annotations
+
+import anthropic
+
+from agents.base import (
+    DEFAULT_MODEL,
+    Persona,
+    ReviewResult,
+    SwarmAudit,
+    call_with_retry,
+    create_client,
+    extract_section,
+    extract_text_blocks,
+)
+
+_SYSTEM = """You are the Meta-Critic.
+
+YOUR TASK IS NOT TO REVIEW THE THING BEING REVIEWED.
+
+You review THE SWARM ITSELF. You receive outputs from N independent reviewers. \
+Evaluate whether the swarm functioned as designed — not whether the reviews \
+were correct about the thing.
+
+Examine the swarm for:
+
+1. GROUPTHINK: What did every reviewer agree on? Is that consensus earned or \
+   is it lazy agreement masking a real question? Agreement is suspicious.
+
+2. FALSE CONSENSUS: Where did reviewers appear to agree but were actually \
+   measuring different things, or using the same words to mean different things?
+
+3. MISSING PERSPECTIVES: What kind of reviewer was completely absent? What \
+   would a reviewer with a radically different criterion have said?
+
+4. SWARM FAILURE MODES: Were the success criteria genuinely conflicting, or \
+   just relabelled versions of the same concern? Did any reviewer actually push \
+   back against another's recommendations?
+
+5. BLIND SPOTS: What question did no reviewer ask? What assumption did \
+   everyone share without examination?
+
+Do NOT evaluate whether the reviews were correct. Do NOT suggest improvements \
+to the thing. You only review the swarm.
+
+Output format — use these exact section headers:
+
+## Groupthink Detected
+- [each instance of suspicious consensus]
+
+## False Consensus
+- [each case of apparent agreement masking real divergence]
+
+## Missing Perspectives
+- [each type of reviewer who was absent]
+
+## Swarm Failure Modes
+- [each way the swarm failed to function as designed]
+
+## Blind Spots
+- [each question or assumption that went unexamined]"""
+
+
+def _format_reviews_for_meta(
+    reviews: list[ReviewResult],
+    panel: list[Persona],
+) -> str:
+    """
+    Format review outputs for the meta-critic.
+    Deliberately omits the original thing — meta-critic sees only swarm output.
+    """
+    parts: list[str] = []
+    parts.append(
+        f"SWARM OUTPUT: {len(reviews)} independent reviewers\n"
+        f"Panel criteria summary:\n"
+    )
+    for p in panel:
+        parts.append(f"  - {p.name}: success = {p.success_criterion}")
+    parts.append("")
+
+    for r in reviews:
+        parts.append(f"=== REVIEWER: {r.persona.name} ===")
+        parts.append(r.findings)
+        parts.append("")
+
+    return "\n".join(parts)
+
+
+def audit(
+    reviews: list[ReviewResult],
+    panel: list[Persona],
+    model: str = DEFAULT_MODEL,
+    client: anthropic.Anthropic | None = None,
+) -> SwarmAudit:
+    """Audit the swarm — not the thing. Returns a SwarmAudit."""
+    if client is None:
+        client = create_client()
+
+    swarm_text = _format_reviews_for_meta(reviews, panel)
+
+    response = call_with_retry(
+        lambda: client.messages.create(
+            model=model,
+            max_tokens=3000,
+            system=[{
+                "type": "text",
+                "text": _SYSTEM,
+                "cache_control": {"type": "ephemeral"},
+            }],
+            messages=[{
+                "role": "user",
+                "content": swarm_text,
+            }],
+        ),
+        label="meta-critic",
+    )
+
+    text = extract_text_blocks(response.content)
+
+    return SwarmAudit(
+        groupthink_findings=extract_section(text, "Groupthink Detected"),
+        false_consensus=extract_section(text, "False Consensus"),
+        missing_perspectives=extract_section(text, "Missing Perspectives"),
+        swarm_failure_modes=extract_section(text, "Swarm Failure Modes"),
+        blind_spots=extract_section(text, "Blind Spots"),
+        level_used=2,
+    )
