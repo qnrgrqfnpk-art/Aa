@@ -138,9 +138,9 @@ def create_client() -> anthropic.Anthropic:
 def call_with_retry(fn: Callable[[], T], label: str = "") -> T:
     """
     Call fn(), retrying on rate limit errors with exponential backoff.
-    Delays: 5s, 15s, 30s, 60s before giving up.
+    Delays: 10s, 30s, 60s, 120s before giving up.
     """
-    delays = [5, 15, 30, 60]
+    delays = [10, 30, 60, 120]
     for attempt, delay in enumerate(delays):
         try:
             return fn()

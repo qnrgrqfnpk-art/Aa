@@ -56,6 +56,9 @@ def _should_include(path: Path) -> bool:
     for part in path.parts:
         if part in _SKIP_NAMES or part.startswith("."):
             return False
+    # Skip swarm's own review output files — they balloon context across cycles
+    if path.name.startswith("swarm_self_review_") and path.suffix == ".md":
+        return False
     return path.suffix in _CODE_EXTS
 
 
