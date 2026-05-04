@@ -222,6 +222,10 @@ def run_swarm(
             print("  Swarm failure modes:")
             for item in audit.swarm_failure_modes:
                 print(f"    - {item}")
+        if audit.execution_quality:
+            print("  Execution quality:")
+            for item in audit.execution_quality:
+                print(f"    - {item}")
 
         # --- Synthesis ---
         print("\n  Running synthesis...")

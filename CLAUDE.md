@@ -103,3 +103,22 @@ Confirmed attack surface at Level 3:
   contexts with conflicting success criteria produce demonstrably better output
   than a single well-prompted call is a design question this system cannot
   answer about itself without external A/B evaluation.
+- **Conflict enforcement is prompt-only, not structural**: The "genuinely
+  conflicting success criteria" property is requested in the Casting Director
+  prompt and in each reviewer prompt. It is not architecturally enforced.
+  Whether isolated prompts with different success criteria produce genuine
+  divergence or correlated outputs dressed as divergence cannot be verified
+  from within the system.
+- **Reviewers can produce identical non-reviews**: Reviewers sharing the same
+  model can produce five structurally identical aborted processes
+  ("I'll examine X... Now let me probe Y...") delivering no findings. The system
+  detects this (missing `##` section headers) and warns, but cannot prevent it.
+- **Success criteria measurability is not enforced**: Criteria like "zero
+  overclaiming" or "isolation guarantees are real, not theatrical" are stated
+  as binary pass/fail but require significant interpretive work to operationalise.
+  The Casting Director is not asked to verify that its chosen criteria are
+  testable.
+- **The swarm cannot validate its own functioning**: The meta-critic reviews
+  the swarm but has no ground truth. The synthesis produces "improved versions"
+  with no mechanism to verify improvement. Self-review is useful but not
+  authoritative.

@@ -41,6 +41,14 @@ Examine the swarm for:
 5. BLIND SPOTS: What question did no reviewer ask? What assumption did \
    everyone share without examination?
 
+6. EXECUTION QUALITY: Did reviewers actually produce substantive findings, \
+   or did they produce methodology descriptions without conclusions? \
+   A reviewer that announces "I will examine X" and never states what they \
+   found is a swarm failure, not a review. Distinguish between reviewers that \
+   completed their analysis and those that described their process without \
+   executing it. Note: each reviewer's output is annotated with [HAS SECTIONS] \
+   if it contains structured findings, or [NO SECTIONS] if it is methodology-only.
+
 Do NOT evaluate whether the reviews were correct. Do NOT suggest improvements \
 to the thing. You only review the swarm.
 
@@ -59,7 +67,10 @@ Output format — use these exact section headers:
 - [each way the swarm failed to function as designed]
 
 ## Blind Spots
-- [each question or assumption that went unexamined]"""
+- [each question or assumption that went unexamined]
+
+## Execution Quality
+- [for each reviewer: did they produce findings or just describe their process?]"""
 
 
 def _format_reviews_for_meta(
@@ -80,8 +91,12 @@ def _format_reviews_for_meta(
     parts.append("")
 
     for r in reviews:
-        parts.append(f"=== REVIEWER: {r.persona.name} ===")
-        parts.append(r.findings)
+        has_sections = any(
+            line.startswith("## ") for line in r.findings.splitlines()
+        )
+        quality_tag = "[HAS SECTIONS]" if has_sections else "[NO SECTIONS — methodology only or empty]"
+        parts.append(f"=== REVIEWER: {r.persona.name} {quality_tag} ===")
+        parts.append(r.findings if r.findings.strip() else "(no output)")
         parts.append("")
 
     return "\n".join(parts)
@@ -125,5 +140,6 @@ def audit(
         missing_perspectives=extract_section(text, "Missing Perspectives"),
         swarm_failure_modes=extract_section(text, "Swarm Failure Modes"),
         blind_spots=extract_section(text, "Blind Spots"),
+        execution_quality=extract_section(text, "Execution Quality"),
         level_used=2,
     ), usage

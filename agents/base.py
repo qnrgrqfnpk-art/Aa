@@ -47,6 +47,7 @@ class SwarmAudit:
     missing_perspectives: list[str]
     swarm_failure_modes: list[str]
     blind_spots: list[str]
+    execution_quality: list[str] = field(default_factory=list)
     level_used: int = 2
 
 
